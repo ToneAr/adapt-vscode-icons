@@ -2,7 +2,7 @@
   "name": "adapt-vscode-icons",
   "displayName": "Adapt Icons",
   "description": "A dynamic icon theme for VS Code and Cursor that converts any icon set to monochrome using your system accent color",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "Tone",
   "license": "MIT",
   "repository": {
@@ -50,6 +50,10 @@
         "title": "Adapt Icons: Set Custom Accent Color"
       },
       {
+        "command": "adaptIcons.removeAccentIcons",
+        "title": "Adapt Icons: Remove Accent Icons (Use Static Theme)"
+      },
+      {
         "command": "adaptIcons.debug",
         "title": "Adapt Icons: Debug Info"
       }
@@ -61,13 +65,19 @@
           "type": "string",
           "default": "",
           "description": "Custom accent color (e.g., #3daee9). Leave empty to detect from system."
+        },
+        "adaptIcons.exactAccent": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Use icons in your exact accent color. Adapt Icons generates them as a small companion extension, **Adapt Icons (Accent)**, installs it and switches to its icon theme, because it never modifies its own installed files. When off, the static **Adapt Icons** theme (default accent `#5B9BD5`) is used and the companion is uninstalled."
         }
       }
     }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
+    "compile": "tsc -p ./ && npm run build-icons",
+    "build-icons": "node scripts/build-icons.js",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "package": "npx --yes @vscode/vsce package",

@@ -2,3 +2,7 @@ out
 node_modules
 .vscode-test/
 *.vsix
+
+# Built from icons-src/ by `npm run compile` (scripts/build-icons.js)
+icons/
+themes/adapt-icons.json
