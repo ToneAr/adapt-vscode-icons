@@ -2,7 +2,7 @@
 
 All notable changes to Adapt Icons will be documented in this file.
 
-## [0.12.0] - Unreleased
+## [0.12.0] - 2026-12-11
 
 ### Fixed
 - Adapt Icons no longer modifies its own install folder, so Cursor and Grok Build no longer block it for changed extension files (#9). No more regenerated SVGs, rewritten theme JSON (with a per-run nonce) or cache files in the extension folder.
