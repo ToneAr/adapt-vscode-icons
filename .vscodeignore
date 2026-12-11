@@ -10,3 +10,6 @@ vsc-extension-quickstart.md
 **/*.ts
 node_modules/**
 .github/**
+scripts/**
+.adapt-cache.json
+.accent-cache.json

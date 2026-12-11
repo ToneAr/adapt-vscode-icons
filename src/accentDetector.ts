@@ -16,7 +16,7 @@ import { isValidHex, normalizeHex } from './colorUtils';
 // Store active watcher processes for cleanup
 let watcherProcesses: ChildProcess[] = [];
 
-const DEFAULT_ACCENT = '#5B9BD5';
+export const DEFAULT_ACCENT = '#5B9BD5';
 
 // Cache the last successfully detected accent to prevent crashes on repeated failures
 let cachedAccent: string | null = null;

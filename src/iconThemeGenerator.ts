@@ -1,38 +1,23 @@
 /**
  * Icon Theme Generator for Adapt Icons
- * Generates monochrome icons from source templates using the accent color
+ * Generates monochrome icons from source templates using the accent color.
+ *
+ * Nothing here writes files: the extension must never modify its own install
+ * folder (Cursor and Grok Build block extensions whose files change). The
+ * build script writes the static default set, and the companion extension
+ * packs a generated set into a VSIX (see companion.ts).
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { adjustLightness } from './colorUtils';
 
-/**
- * Write a file and ensure it's flushed to disk using fsync.
- * This prevents VS Code from reading stale file contents when
- * it reloads the theme immediately after generation.
- */
-function writeFileSync(filePath: string, content: string): void {
-	const fd = fs.openSync(filePath, 'w');
-	try {
-		fs.writeSync(fd, content, 0, 'utf-8');
-		fs.fsyncSync(fd);
-	} finally {
-		fs.closeSync(fd);
-	}
-}
-
 // Import bundled associations
 import iconAssociations from './associations/icon-associations.json';
 import folderAssociations from './associations/folder-associations.json';
 
-// Cache file to track last generated color
-const CACHE_FILE = '.adapt-cache.json';
-
-interface CacheData {
-	accent: string;
-	timestamp: number;
-}
+/** Icon folders under icons-src/ (and icons/), each holding SVG files */
+export const ICON_SUBDIRS = ['files', 'folders', 'foldersOpen'];
 
 export interface IconThemeConfig {
 	file: string;
@@ -49,35 +34,6 @@ export interface IconThemeConfig {
 	light?: Partial<IconThemeConfig>;
 	highContrast?: Partial<IconThemeConfig>;
 	hidesExplorerArrows?: boolean;
-}
-
-/**
- * Get the last generated accent color from cache
- */
-export function getLastGeneratedAccent(extensionPath: string): string | null {
-	const cachePath = path.join(extensionPath, CACHE_FILE);
-	try {
-		if (fs.existsSync(cachePath)) {
-			const data: CacheData = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
-			return data.accent;
-		}
-	} catch {
-		// Cache read failed
-	}
-	return null;
-}
-
-/**
- * Save the generated accent color to cache
- */
-function saveGeneratedAccent(extensionPath: string, accent: string): void {
-	const cachePath = path.join(extensionPath, CACHE_FILE);
-	try {
-		const data: CacheData = { accent, timestamp: Date.now() };
-		writeFileSync(cachePath, JSON.stringify(data, null, 2));
-	} catch {
-		// Cache write failed, not critical
-	}
 }
 
 /**
@@ -166,38 +122,43 @@ export function convertSvgToMonochrome(
 }
 
 /**
- * Process SVG files from source to destination with color conversion
+ * Recolor every SVG in icons-src/ for the given accent, in memory.
+ *
+ * @param srcDir path to icons-src/
+ * @returns map from archive-style path (e.g. "icons/files/ts.svg") to SVG content
  */
-function processIconsFromSource(
-	sourceDir: string,
-	destDir: string,
-	accentColor: string,
-): void {
-	if (!fs.existsSync(sourceDir)) {
-		console.log(`Adapt Icons: Source directory not found: ${sourceDir}`);
-		return;
-	}
+export function renderIconSet(srcDir: string, accentColor: string): Map<string, string> {
+	const result = new Map<string, string>();
 
-	// Ensure destination exists
-	if (!fs.existsSync(destDir)) {
-		fs.mkdirSync(destDir, { recursive: true });
-	}
+	const walk = (dir: string, relative: string) => {
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+			const sourcePath = path.join(dir, entry.name);
+			const relativePath = `${relative}/${entry.name}`;
+			if (entry.isDirectory()) {
+				walk(sourcePath, relativePath);
+			} else if (entry.name.endsWith('.svg')) {
+				const svgContent = fs.readFileSync(sourcePath, 'utf-8');
+				result.set(relativePath, convertSvgToMonochrome(svgContent, accentColor));
+			}
+		}
+	};
 
-	const files = fs.readdirSync(sourceDir);
-
-	for (const file of files) {
-		const sourcePath = path.join(sourceDir, file);
-		const destPath = path.join(destDir, file);
-		const stat = fs.statSync(sourcePath);
-
-		if (stat.isDirectory()) {
-			processIconsFromSource(sourcePath, destPath, accentColor);
-		} else if (file.endsWith('.svg')) {
-			const svgContent = fs.readFileSync(sourcePath, 'utf-8');
-			const monochromeContent = convertSvgToMonochrome(svgContent, accentColor);
-			writeFileSync(destPath, monochromeContent);
+	for (const subDir of ICON_SUBDIRS) {
+		const dir = path.join(srcDir, subDir);
+		if (fs.existsSync(dir)) {
+			walk(dir, `icons/${subDir}`);
 		}
 	}
+
+	return result;
+}
+
+/**
+ * Serialize an icon theme. Deterministic: the same icons always give the same
+ * file, so the shipped theme never differs from a rebuild.
+ */
+export function serializeIconTheme(themeConfig: IconThemeConfig): string {
+	return JSON.stringify(themeConfig, null, 2) + '\n';
 }
 
 /**
@@ -569,94 +530,6 @@ function addCommonLanguageIds(
 				languageIds[langId] = defName;
 				break;
 			}
-		}
-	}
-}
-
-/**
- * Write the icon theme JSON file with a cache-busting nonce.
- * 
- * VS Code may cache the theme JSON content. By including a unique
- * `_generatedAt` timestamp in the JSON, the file content is guaranteed
- * to differ on each regeneration, helping VS Code detect the change.
- */
-function writeIconThemeFile(extensionPath: string, themeConfig: IconThemeConfig): void {
-	const themePath = path.join(extensionPath, 'themes', 'adapt-icons.json');
-
-	const themesDir = path.dirname(themePath);
-	if (!fs.existsSync(themesDir)) {
-		fs.mkdirSync(themesDir, { recursive: true });
-	}
-
-	// Add a cache-busting nonce so VS Code sees the JSON as changed
-	const configWithNonce = {
-		...themeConfig,
-		_generatedAt: Date.now(),
-	};
-
-	writeFileSync(themePath, JSON.stringify(configWithNonce, null, 2));
-}
-
-/**
- * Generate the complete adapt icon theme
- * Returns a Promise for async progress tracking
- */
-export async function generateAdaptIconTheme(
-	extensionPath: string,
-	accentColor: string,
-): Promise<void> {
-	const srcDir = path.join(extensionPath, 'icons-src');
-	const destDir = path.join(extensionPath, 'icons');
-
-	// Check if source directory exists
-	if (!fs.existsSync(srcDir)) {
-		// Fallback: process icons in place if no source directory
-		console.log('Adapt Icons: No icons-src directory, processing icons in place');
-		const subDirs = ['files', 'folders', 'foldersOpen'];
-		for (const subDir of subDirs) {
-			const dir = path.join(destDir, subDir);
-			if (fs.existsSync(dir)) {
-				processIconsInPlace(dir, accentColor);
-			}
-		}
-	} else {
-		// Process from source to destination
-		const subDirs = ['files', 'folders', 'foldersOpen'];
-		for (const subDir of subDirs) {
-			const src = path.join(srcDir, subDir);
-			const dest = path.join(destDir, subDir);
-			if (fs.existsSync(src)) {
-				processIconsFromSource(src, dest, accentColor);
-			}
-		}
-	}
-
-	// Generate the theme JSON
-	const themeConfig = generateIconThemeJson(destDir);
-	writeIconThemeFile(extensionPath, themeConfig);
-
-	// Save to cache
-	saveGeneratedAccent(extensionPath, accentColor);
-
-	console.log(`Adapt Icons: Generated icons with accent ${accentColor}`);
-}
-
-/**
- * Process icons in place (fallback when no source directory)
- */
-function processIconsInPlace(dir: string, accentColor: string): void {
-	const files = fs.readdirSync(dir);
-
-	for (const file of files) {
-		const filePath = path.join(dir, file);
-		const stat = fs.statSync(filePath);
-
-		if (stat.isDirectory()) {
-			processIconsInPlace(filePath, accentColor);
-		} else if (file.endsWith('.svg')) {
-			const svgContent = fs.readFileSync(filePath, 'utf-8');
-			const monochromeContent = convertSvgToMonochrome(svgContent, accentColor);
-			writeFileSync(filePath, monochromeContent);
 		}
 	}
 }
